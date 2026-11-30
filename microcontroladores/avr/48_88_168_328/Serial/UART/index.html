@@ -217,9 +217,9 @@ is a Broadcom BCM7271 UART
 
         <pre><code class="language-c">
 /*
-  A simple test of serial-port functionality.
-  Takes in a character at a time and sends it right back out,
-  displaying the ASCII value on the LEDs.
+  Prueba básica de eco en el puerto serie: 
+  Recibe caracteres de forma individual, los retransmite de inmediato
+  y muestra su valor ASCII en los LED.
 */
 
 // ------- Preamble -------- //
@@ -247,6 +247,19 @@ int main(void) {
     return (0);
 }</code></pre>
 
+        <h4><code>printBinaryByte()</code> en lugar de los LEDs</h4>
+
+        <p>Si no tienes conectados los LED, pero aun así quieres ver cómo se representan los caracteres individuales mediante bits <strong>ASCII</strong> binarios, puedes reemplazar la línea <strong>transmitByte(serialCharacter);</strong> en <strong>serialLoopback.c</strong> por:</p>
+
+<pre><code>printBinaryByte(serialCharacter);
+printString("\r\n");
+</code></pre>
+
+        <p>En lugar de obtener simplemente un eco, recibirás de vuelta el valor ASCII del carácter que acabas de escribir.</p>
+
+        <p>¡Un convertidor de caracteres a ASCII!</p>
+        
+<h3>2.2. Que es lo que hace el programa</h3>
         <p>Ve directamente al <strong>bucle de eventos (<em>event loop</em>)</strong> y podrás ver que nuestro programa realiza solamente tres cosas.</p>
 
         <p>Primero recibe un byte desde la línea serial mediante la función <code>receiveByte()</code>.</p>

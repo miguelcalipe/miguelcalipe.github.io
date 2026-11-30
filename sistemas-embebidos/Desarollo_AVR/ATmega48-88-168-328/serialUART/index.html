@@ -91,13 +91,13 @@ int main(void) {
         <p>Sirven exclusivamente para <strong>declarar</strong> qué funciones, macros o estructuras existen. Le dicen al compilador: <em>"Confía en que estas funciones existen y tienen esta forma"</em>.</p>
         <ul>
             <li><strong><code>pinDefines.h</code></strong>: Contiene únicamente macros de preprocesador (<code>#define</code>). Al ser solo sustituciones de texto para mapear nombres (por ejemplo, transformar <code>LED_PORT</code> en <code>PORTD</code>), <strong>no genera código máquina por sí mismo</strong>, por lo que <strong>no lleva ni necesita un archivo <code>pinDefines.c</code></strong>.</li>
-            <li><strong><code>USART.h</code></strong>: Contiene los prototipos de las funciones de comunicación (por ejemplo, <code>void initUSART(void);</code>).</li>
+            <li><strong><code>USART.h</code></strong>: el archivo .h es bastante convencional: define una velocidad BAUD predeterminada si todavía no se ha especificado una y presenta las funciones mediante comentarios descriptivos. Contiene los prototipos de las funciones de comunicación (por ejemplo, <code>void initUSART(void);</code>).Cualquier definición de macros que pueda ser necesaria en USART.c también se encuentra allí.</li>
         </ul>
 
         <h3>B. Archivos de Implementación (<code>.c</code>)</h3>
         <p>Contienen el <strong>código real y ejecutable</strong> que manipula los registros de hardware del microcontrolador.</p>
         <ul>
-            <li><strong><code>USART.c</code></strong>: Es el archivo obligatorio que contiene la lógica interna de cómo se configuran los registros de baudios (<code>UBRR</code>), control (<code>UCSR0A/B/C</code>) y datos (<code>UDR0</code>) del USART.</li>
+            <li><strong><code>USART.c</code></strong>: donde realmente están definidas las funciones. Es el archivo obligatorio que contiene la lógica interna de cómo se configuran los registros de baudios (<code>UBRR</code>), control (<code>UCSR0A/B/C</code>) y datos (<code>UDR0</code>) del USART. </li>
         </ul>
         <blockquote>
             Si  se incluye una cabecera como <code>#include "USART.h"</code>, el compilador sabrá usar las funciones, pero si olvidamos compilar y enlazar el archivo fuente <code>USART.c</code>, el enlazador (<em>linker</em>) fallará con un error de referencia indefinida (<code>undefined reference</code>).
@@ -109,7 +109,7 @@ int main(void) {
     </section>
 
     <section>
-        <h2>4. Desglose Lógico del Programa por Bloques</h2>
+        <h2>4. DESGLOSE LÓGICO DEL PROGRAMA POR BLOQUES</h2>
             <h3>4.1. Preámbulo y Cabeceras</h3>
 <pre><code class="language-c">
 #include &lt;avr/io.h&gt;
@@ -153,14 +153,894 @@ LED_PORT = serialCharacter;
 
             
         </section>
+        
+        <section>
+<h2>5. CONFIGURACIÓN DEL USART: LOS DETALLES IMPORTANTES</h2>
+<p>
+    Pasemos ahora al archivo fuente <code>USART.c</code>, donde realmente están
+    definidas las funciones.
+</p>
+
+<p>En el código de ejemplo siguiente se muestra una parte del archivo.</p>
+
+<p>
+    Para seguir esta explicación junto con el archivo <code>USART.c</code>,
+    necesitarás consultar la hoja de datos (<strong>datasheet</strong>) del
+    microcontrolador <code>mega168</code>.
+</p>
+
+<p>Busca el capítulo denominado <strong>USART0</strong></p>
+
+<p>
+    Puedes leer primero la sección de descripción general
+    (<strong>Overview</strong>) del datasheet y después pasar a la sección <strong>USART Initialization</strong>
+</p>
+
+<h3>5.1. Parte del archivo <code>USART.c</code></h3>
+
+<pre><code class="language-c">/*
+    Quick and dirty functions that make serial communications work.
+*/
+
+#include &lt;avr/io.h&gt;
+#include "USART.h"
+#include &lt;util/setbaud.h&gt;
+
+void initUSART(void) { /* requires BAUD */
+    UBRR0H = UBRRH_VALUE; /* defined in setbaud.h */
+    UBRR0L = UBRRL_VALUE;
+
+#if USE_2X
+    UCSR0A |= (1 &lt;&lt; U2X0);
+#else
+    UCSR0A &amp;= ~(1 &lt;&lt; U2X0);
+#endif
+
+    /* Enable USART transmitter/receiver */
+    UCSR0B = (1 &lt;&lt; TXEN0) | (1 &lt;&lt; RXEN0);
+    UCSR0C = (1 &lt;&lt; UCSZ01) | (1 &lt;&lt; UCSZ00); /* 8 data bits, 1 stop bit */
+}
+
+void transmitByte(uint8_t data) {
+    /* Wait for empty transmit buffer */
+    loop_until_bit_is_set(UCSR0A, UDRE0);
+    UDR0 = data; /* send data */
+}
+
+uint8_t receiveByte(void) {
+    loop_until_bit_is_set(UCSR0A, RXC0); /* Wait for incoming data */
+    return UDR0; /* return register value */
+}
+
+// Example of a useful printing command
+void printString(const char myString[]) {
+    uint8_t i = 0;
+
+    while (myString[i]) {
+        transmitByte(myString[i]);
+        i++;
+    }
+}
+</code></pre>
+
+<p>
+    Como esta es la primera vez que configuramos un periférico de hardware del
+    AVR, vamos a analizar los pasos de configuración con cierto detalle.
+</p>
+
+<p>Observa la estructura general de la función <code>initUSART()</code>.</p>
+
+<p>¿Qué está ocurriendo?</p>
+
+<p>En la parte superior del código escribimos algunos valores en los registros:</p>
+
+<pre><code class="language-text">UBRR0H
+UBRR0L
+</code></pre>
+
+<p>En la parte inferior configuramos algunos bits de los registros:</p>
+
+<pre><code class="language-text">UCSR0B
+UCSR0C
+</code></pre>
+
+<p>utilizando desplazamientos de bits (<strong>bit shift</strong>).</p>
+
+<p>En particular, podemos afirmar que:</p>
+
+<pre><code class="language-c">UCSR0B = (1 &lt;&lt; TXEN0) | (1 &lt;&lt; RXEN0);
+</code></pre>
+
+<p>
+    establece el bit de habilitación de transmisión
+    (<strong>transmit enable</strong>) y el bit de habilitación de recepción
+    (<strong>receive enable</strong>) del USART0.
+</p>
+
+<p>Pero ¿cómo sabemos qué significa cada una de estas definiciones de macros en mayúsculas?</p>
+
+<p>¿Dónde están definidas?</p>
+
+
+<h3>5.2. Definiciones de los registros y bits del AVR</h3>
+
+<p>
+    Los significados de todas estas definiciones de macros en mayúsculas se
+    encuentran en el <strong>datasheet del AVR</strong>, y todas están definidas
+    mediante <code>#define</code> en el archivo de cabecera:
+</p>
+
+<pre><code class="language-c">avr/io.h
+</code></pre>
+
+<p>
+    De manera similar a como la definición del registro <code>DDRB</code>,
+    utilizada en el Capítulo 3, apuntaba al registro encargado de cambiar los
+    modos de los pines entre entrada y salida, <code>UCSR0B</code> apunta a
+    un registro de configuración del hardware serial.
+</p>
+
+<p>
+    Este registro contiene ocho bits que funcionan como interruptores para
+    controlar hasta ocho funciones diferentes del hardware.
+</p>
+
+<p>
+    Para conocer exactamente qué hacen estos registros de configuración del
+    hardware serial, debemos consultar el datasheet del AVR.
+</p>
+
+<p>En particular, busca la sección <strong>Register Description</strong> dentro del capítulo <strong>USART0</strong> y desplázate hasta encontrar <code class="language-text">UCSR0B</code>
+<p>
+    A continuación un diagrama de este registro, pero es
+    importante acostumbrarse a consultar directamente el datasheet.
+</p>
+<div class="tech-header">
+  <h3>UCSRR0B -- USART Control y Estatus de Registro 0B</h3>
+  <p class="tech-subtitle"> Bits y sus nombres</p>
+</div>
+<div class="bits-grid" aria-label="Bits del byte bajo de fusibles">
+  <div class="bit-box bit-warn"><small>Bit 7</small><strong>RXCIE0</strong></div>
+  <div class="bit-box bit-warn"><small>Bit 6</small><strong>TXCIEO</strong></div>
+  <div class="bit-box bit-yellow"><small>Bit 5</small><strong>UDRIEO</strong></div>
+  <div class="bit-box bit-accent"><small>Bit 4</small><strong>RXEN0</strong></div>
+  <div class="bit-box bit-accent"><small>Bit 3</small><strong>TXEN0</strong></div>
+  <div class="bit-box bit-danger"><small>Bit 2</small><strong>UCSZ02</strong></div>
+  <div class="bit-box bit-yellow"><small>Bit 1</small><strong>RXB80</strong></div>
+  <div class="bit-box bit-yellow"><small>Bit 0</small><strong>TXB80</strong></div>
+</div>
+
+
+
+<p>
+    En un registro de configuración típico como <code>UCSR0B</code>, cada bit
+    funciona esencialmente como un interruptor y cada interruptor tiene una
+    función determinada.
+</p>
+
+<p>
+    Estas funciones están descritas en el datasheet junto con un nombre
+    <strong>mnemónico (mnemonic)</strong>.
+</p>
+
+<p>
+    Esos son los mismos nombres que se asignan a los bits en el archivo
+    específico del AVR:
+</p>
+
+<pre><code class="language-text">avr/io.h
+</code></pre>
+
+<p>
+    Esto significa que no tienes que recordar si el bit que habilita la
+    transmisión es el bit dos o el bit tres del registro de control.
+</p>
+
+<p>En su lugar, puedes utilizar:</p>
+
+<pre><code class="language-c">TXEN0
+</code></pre>
+
+<p>
+    y el preprocesador sustituirá ese nombre por <code>3</code>, porque una
+    directiva <code>#define</code> en <code>io.h</code> lo relaciona con el
+    bit tres.
+</p>
+
+<p>
+    Desafortunadamente, todavía tienes que recordar cuál de los muchos registros
+    de control necesitas utilizar, y algunos de los nombres mnemónicos tampoco
+    son especialmente claros.
+</p>
+
+<p>Pero es mejor que utilizar directamente números.</p>
+
+<p>Si tu código contiene:</p>
+
+<pre><code class="language-c">UCSR0B |= (1 &lt;&lt; 4);
+</code></pre>
+
+<p>
+    no tienes prácticamente ninguna información sobre lo que está haciendo esa
+    línea.
+</p>
+
+<p>En cambio, si contiene:</p>
+
+<pre><code class="language-c">UCSR0B |= (1 &lt;&lt; RXEN0);
+</code></pre>
+
+<p>
+    al menos puedes deducir que la línea habilita el bit correspondiente al
+    hardware receptor serial.
+</p>
+
+
+<h3>5.3. <code>avr/io.h</code></h3>
+
+<p>
+    En realidad, el archivo <code>avr/io.h</code> incluye a su vez un archivo
+    diferente dependiendo del microcontrolador para el que estés escribiendo
+    el programa.
+</p>
+
+<p>
+    Esto permite cambiar de microcontrolador sin tener que modificar demasiado
+    el código.
+</p>
+
+<p>
+    Por ejemplo, cuando se utiliza un <strong>ATmega168P</strong>, el archivo
+    que realmente se incluye es:
+</p>
+
+<pre><code class="language-text">iom168p.h
+</code></pre>
+
+<p>
+    Si revisas este archivo, encontrarás las definiciones especiales de los
+    registros y de los bits correspondientes a cada registro.
+</p>
+
+<p>Al desplazarnos hasta la sección USART encontramos:</p>
+
+<pre><code class="language-c">#define UCSR0B _SFR_MEM8(0xC1)
+#define TXB80 0
+#define RXB80 1
+#define UCSZ02 2
+#define TXEN0 3
+#define RXEN0 4
+#define UDRIE0 5
+#define TXCIE0 6
+#define RXCIE0 7
+</code></pre>
+
+<p>
+    Pero debes tener presente que la definición de una macro no hace todo el
+    trabajo por ti.
+</p>
+
+<p>
+    Lo único que hace es sustituir, por ejemplo, <code>RXEN0</code> por
+    <code>4</code> cada vez que encuentra ese identificador.
+</p>
+
+<p>
+    El significado real de ese número de bit solamente se produce cuando
+    modificas ese bit dentro del registro correcto:
+</p>
+
+<pre><code class="language-text">UCSR0B
+</code></pre>
+
+<p>
+    Por eso, cuando tienes que configurar manualmente un periférico del AVR,
+    no existe sustituto para las secciones <strong>Register Description</strong>
+    del datasheet del AVR.
+</p>
+
+
+<h3>5.4. La sección «Register Description»</h3>
+
+<p>
+    Cuando tengo que resolver un problema de configuración de un periférico AVR,
+    casi siempre comienzo volviendo a leer las secciones <strong>Features</strong> y <strong>Overview </strong> y después paso directamente a <strong>Register Description</strong></p>
+
+<p>
+    Después de las dos primeras secciones tengo una buena idea de lo que debe
+    hacer el hardware.
+</p>
+
+<p>
+    La sección <strong>Register Description</strong> explica entonces cómo hacerlo.
+</p>
+
+<p>
+    El primer bloque de código de <code>initUSART()</code> utiliza algunas
+    definiciones de macros del archivo:
+</p>
+
+<pre><code class="language-c">&lt;util/setbaud.h&gt;
+</code></pre>
+
+<p>
+    para configurar los registros relacionados con la velocidad de transmisión
+    del USART.
+</p>
+
+<p>Los registros:</p>
+
+<pre><code class="language-text">UBRR0L
+UBRR0H
+</code></pre>
+
+<p>
+    contienen, respectivamente, el byte bajo y el byte alto de un número de
+    16 bits que determina la velocidad en baudios que utilizará el AVR para
+    las comunicaciones seriales.
+</p>
+
+<p>
+    Para muestrear la línea serial en los momentos adecuados, el AVR divide
+    el reloj del sistema de la CPU, que normalmente funciona entre 1 MHz y
+    20 MHz, hasta obtener un reloj de velocidad serial que funciona entre
+    9600 Hz y 115 200 Hz.
+</p>
+
+<p>El divisor utilizado para este reloj se almacena en:</p>
+
+<pre><code class="language-text">UBRR0
+</code></pre>
+
+
+<h3>5.5. Modo de doble velocidad</h3>
+
+<p>
+    Debido al amplio rango de posibles frecuencias del reloj del sistema y de
+    velocidades en baudios deseadas, el AVR también dispone de un
+    <strong>modo de doble velocidad (double-speed mode)</strong> para manejar
+    velocidades mayores.
+</p>
+
+<p>En <code>setbaud.h</code> se define la macro:</p>
+
+<pre><code class="language-text">USE_2X
+</code></pre>
+
+<p>
+    que determina si debemos utilizar el modo normal o el modo de doble velocidad.
+</p>
+
+<p>Las instrucciones:</p>
+
+<pre><code class="language-c">#if
+#else
+#endif
+</code></pre>
+
+<p>
+    son directivas destinadas al <strong>preprocesador (preprocessor)</strong>.
+</p>
+
+<p>
+    Esta es la única ocasión en la que utilizaremos instrucciones
+    <code>#if</code> del preprocesador, por lo que no necesitas preocuparte
+    demasiado por ellas si todavía no deseas profundizar en este tema.
+</p>
+
+<p>
+    A continuación, el código habilita el hardware USART escribiendo los bits
+    de habilitación correspondientes tanto a la transmisión como a la recepción.
+</p>
+
+<p>
+    Cuando hacemos esto, el AVR asume el control de la operación normal de
+    estos puertos para utilizarlos con el USART, configurando los registros
+    de dirección de datos, las resistencias pull-up y los demás elementos
+    necesarios para la comunicación serial.
+</p>
+
+<p>
+    Finalmente, configuramos algunos bits adicionales para establecer el USART
+    con:
+</p>
+
+<ul>
+    <li>bytes de 8 bits de datos;</li>
+    <li>un bit de parada.</li>
+</ul>
+
+<p>
+    Puedes revisar la sección <strong>Register Description</strong> del datasheet
+    para conocer las funciones de los diferentes bits especiales de configuración
+    de los registros.
+</p>
+
+<p>
+    Aquí solamente utilizaremos un subconjunto muy pequeño de las opciones
+    disponibles porque estamos utilizando la configuración predeterminada:
+    comunicación serial de hardware «normal» con la computadora.
+</p>
+
+<p>
+    En particular, si quieres cambiar el número de bits por trama, incluir un
+    bit de paridad o utilizar bits de parada adicionales, en la descripción
+    de los registros encontrarás qué bits debes modificar.
+</p>
+
+<p>Una vez configurado el USART, utilizarlo es muy sencillo.</p>
+
+<p>Observa las funciones:</p>
+
+<pre><code class="language-c">transmitByte()
+receiveByte()
+</code></pre>
+
+<p>
+    Ambas consultan determinados bits del registro:
+</p>
+
+<pre><code class="language-text">UCSR0A
+</code></pre>
+
+<p>para comprobar que el hardware está preparado.</p>
+
+<p>
+    Después leen o escriben el byte correspondiente en un registro especial
+    de hardware:
+</p>
+
+<pre><code class="language-text">UDR0
+</code></pre>
+
+<p>
+    Este es el <strong>USART Data Register</strong>, el registro utilizado para
+    leer y escribir datos hacia y desde el hardware USART.
+</p>
+
+<p>
+    Para transmitir, simplemente esperamos hasta que el bit:
+</p>
+
+<pre><code class="language-text">UDRE0
+</code></pre>
+
+<p>del registro de estado esté establecido.</p>
+
+<p>Después cargamos el byte que queremos transmitir en:</p>
+
+<pre><code class="language-text">UDR0
+</code></pre>
+
+<p>
+    La lógica del hardware USART se encarga entonces de trasladar esos datos
+    y enviarlos bit a bit por la línea serial, tal como vimos en el ejemplo
+    de Bob y Alice.
+</p>
+
+<p>De manera similar, existe un bit de recepción completa:</p>
+
+<pre><code class="language-text">RXC0
+</code></pre>
+
+<p>
+    en el registro de estado <code>UCSR0A</code>, que indica cuándo se ha
+    recibido un byte.
+</p>
+
+<p>Cuando este bit está establecido, podemos leer los datos recibidos.</p>
+
+<p>
+    Además, si no quisiéramos permanecer en un bucle esperando que llegaran
+    datos a través del USART —por ejemplo, porque queremos que el AVR procese
+    otros eventos mientras tanto—, en lugar de utilizar:
+</p>
+
+<pre><code class="language-c">loop_until_bit_is_set(UCSR0A, RXC0);
+</code></pre>
+
+<p>
+    podríamos comprobar simplemente si el bit <code>RXC0</code> está establecido
+    dentro del bucle principal de eventos y actuar sobre los nuevos datos
+    cuando lleguen.
+</p>
+
+<p>Más adelante veremos ejemplos de este estilo de programación.</p>
+
+
+<h3>5.6. Los registros: uso del USART</h3>
+
+
+<h4>5.6.1. Transmisión</h4>
+
+<p>Espera hasta que el registro de datos del USART esté libre.</p>
+
+<p>
+    Esto se indica mediante el bit <code>UDRE0</code> del registro
+    <code>UCSR0A</code>, que estará establecido.
+</p>
+
+<p>Después escribe los datos en:</p>
+
+<pre><code class="language-text">UDR0
+</code></pre>
+
+
+<h4>5.6.2. Recepción</h4>
+
+<p>Cuando llegan datos, el bit <code>RXC0</code> de <code>UCSR0A</code> se establece.</p>
+
+<p>Entonces puedes leer los datos recibidos desde:</p>
+
+<pre><code class="language-text">UDR0
+</code></pre>
+
+<p>
+    La función <code>printString()</code> simplemente recorre todos los
+    caracteres de una cadena y los transmite uno por uno.
+</p>
+
+<p>¿Cómo sabe cuándo ha llegado al final?</p>
+
+<p>
+    Las cadenas de C terminan con el carácter <strong>NULL</strong>,
+    cuyo valor especial es cero.
+</p>
+
+<p>
+    Por ello, es muy sencillo comprobarlo dentro de una instrucción
+    <code>if()</code> o <code>while()</code>.
+</p>
+
+<p>Hay otras dos funciones:</p>
+
+<pre><code class="language-text">printByte()
+printBinaryByte()
+</code></pre>
+
+<p>
+    que existen principalmente para facilitar el trabajo y producir una salida
+    más clara en la computadora.
+</p>
+
+<p>
+    <code>printByte()</code> recibe el valor numérico de un byte de 8 bits,
+    lo convierte en los tres dígitos ASCII que representan dicho valor y los
+    transmite.
+</p>
+
+<p>Por ejemplo, si:</p>
+
+<pre><code class="language-c">a = 56;
+</code></pre>
+
+<p>entonces:</p>
+
+<pre><code class="language-c">printByte(a);
+</code></pre>
+
+<p>envía por la línea serial:</p>
+
+<pre><code class="language-text">0
+5
+6
+</code></pre>
+
+<p>La función es:</p>
+
+<pre><code class="language-c">void printByte(uint8_t byte){
+    /* Converts a byte to a string of decimal text, sends it */
+    transmitByte('0'+ (byte/100)); /* Hundreds */
+    transmitByte('0'+ ((byte/10) % 10)); /* Tens */
+    transmitByte('0'+ (byte % 10)); /* Ones */
+}
+</code></pre>
+
+<p>
+    <code>printBinaryByte()</code> hace algo similar, pero utilizando
+    representación binaria.
+</p>
+
+<p>Por ejemplo:</p>
+
+<pre><code class="language-c">printBinaryByte(56);
+</code></pre>
+
+<p>muestra en el terminal:</p>
+
+<pre><code class="language-text">00111000
+</code></pre>
+
+<p>La función es:</p>
+
+<pre><code class="language-c">void printBinaryByte(uint8_t byte){
+    /* Prints out a byte as a series of 1's and 0's */
+    uint8_t bit;
+
+    for (bit=7; bit &lt; 255; bit--){
+        if ( bit_is_set(byte, bit) )
+            transmitByte('1');
+        else
+            transmitByte('0');
+    }
+}
+</code></pre>
+
+<p>
+    Como estamos acostumbrados a leer los números binarios comenzando por el
+    <strong>bit más significativo (MSB, Most Significant Bit)</strong>,
+    el bucle <code>for()</code> de <code>printBinaryByte()</code> hace que
+    la variable <code>bit</code> recorra los valores desde siete hasta cero.
+</p>
+
+<p>
+    La instrucción <code>if()</code> comprueba cada bit y transmite el carácter
+    correspondiente, <code>1</code> o <code>0</code>.
+</p>
+
+
+<h3>5.7. Módulos en C</h3>
+
+<p>
+    Todo este código del USART, agrupado en los archivos:
+</p>
+
+<pre><code class="language-text">USART.h
+USART.c
+</code></pre>
+
+<p>
+    está escrito de manera que resulte muy sencillo incorporarlo a tu propio
+    código.
+</p>
+
+<p>Cuando tus proyectos alcancen cierta complejidad, también querrás hacer esto.</p>
+
+<p>
+    Por eso, detengámonos un momento para revisar cómo se agrupa el código
+    en <strong>módulos reutilizables en C</strong>.
+</p>
+
+<p>
+    En términos generales, el archivo <code>.c</code> es donde se coloca el
+    código, mientras que el archivo <code>.h</code>, o
+    <strong>archivo de cabecera (header file)</strong>, está reservado para:
+</p>
+
+<ul>
+    <li>
+        las directivas <code>#define</code> que probablemente el usuario
+        necesite modificar;
+    </li>
+    <li>
+        las descripciones de las funciones incluidas en el archivo
+        <code>.c</code>.
+    </li>
+</ul>
+
+<p>
+    Esto convierte al archivo de cabecera en el primer lugar que debemos
+    consultar cuando examinamos el código de otra persona.
+</p>
+
+<p>El archivo de cabecera debería proporcionar una visión general del módulo.</p>
+
+<p>
+    Además, en C estricto, cada función debería tener su
+    <strong>prototipo (function prototype)</strong> antes de ser definida
+    o utilizada.
+</p>
+
+<p>
+    La forma tradicional de garantizar esto consiste en colocar los prototipos
+    de las funciones en los archivos de cabecera.
+</p>
+
+<p>
+    Un prototipo de función es muy similar a una definición de función, pero
+    sin el código que implementa la función.
+</p>
+
+<p>Lo importante es declarar:</p>
+
+<ul>
+    <li>qué tipos de variables recibe la función como argumentos;</li>
+    <li>qué tipo de valor devuelve.</li>
+</ul>
+
+<p>Además, es conveniente escribir explicaciones claras de lo que hace cada función.</p>
+
+<p>Esto hace que los archivos de cabecera sean especialmente útiles.</p>
+
+<p>
+    Para utilizar funciones de un determinado módulo, por ejemplo:
+</p>
+
+<pre><code class="language-text">module.c
+</code></pre>
+
+<p>
+    en tu código debes comenzar incluyendo todos los prototipos de las
+    funciones mediante:
+</p>
+
+<pre><code class="language-c">#include "module.h"
+</code></pre>
+
+<p>al principio del archivo principal.</p>
+
+<p>
+    Observa que en este capítulo hacemos exactamente esto con:
+</p>
+
+<pre><code class="language-c">#include "USART.h"
+</code></pre>
+
+<p>
+    A continuación debes indicar al compilador dónde encontrar el archivo
+    <code>module.c</code>, que contiene el código real de las funciones.
+</p>
+
+<p>
+    Gran parte de los detalles específicos del proyecto, como las ubicaciones
+    de los archivos de módulos, se incorpora en el archivo:
+</p>
+
+<pre><code class="language-text">Makefile
+</code></pre>
+
+<p>
+    Los <strong>Makefiles</strong> automatizan muchas de las tareas repetitivas
+    y poco interesantes de la compilación del software, definiendo qué partes
+    del proyecto dependen de otras.
+</p>
+
+<p>
+    Por lo tanto, cuando agregas un nuevo módulo a tu código, debes indicar
+    al Makefile dónde encontrar el archivo <code>.c</code> correspondiente
+    para que pueda compilarlo junto con el archivo <code>.c</code> principal
+    del programa.
+</p>
+
+<p>
+    Si solamente utilizas un determinado módulo en un proyecto, tiene sentido
+    mantener sus archivos de cabecera y de código en la misma carpeta que
+    el código principal.
+</p>
+
+<p>
+    Por otro lado, si reutilizas el mismo código en varios proyectos, puedes
+    almacenar el módulo en otro directorio destinado a bibliotecas
+    (<strong>library</strong>) e incluirlo desde allí.
+</p>
+
+<p>En mis Makefiles proporciono opciones para ambas posibilidades.</p>
+
+<p>
+    Si quieres incluir archivos <code>.c</code> que se encuentran en el mismo
+    directorio que el resto del proyecto, puedes agregar los nombres de archivo
+    a la variable:
+</p>
+
+<pre><code class="language-text">LOCAL_SOURCE
+</code></pre>
+
+<p>
+    Si quieres incluir funciones de biblioteca almacenadas en otro lugar,
+    puedes proporcionar el nombre del directorio mediante:
+</p>
+
+<pre><code class="language-text">EXTRA_SOURCE_DIR
+</code></pre>
+
+<p>y los nombres de los archivos mediante:</p>
+
+<pre><code class="language-text">EXTRA_SOURCE_FILES
+</code></pre>
+
+<p>Otros Makefiles tendrán definiciones similares.</p>
+
+<p>
+    En resumen, si quieres incluir un módulo <code>module</code> en tu código
+    principal, debes:
+</p>
+
+<ol>
+    <li>
+        Copiar los archivos <code>module.h</code> y <code>module.c</code>
+        al directorio del proyecto, o incluir en el Makefile el directorio
+        donde hayas almacenado esos archivos.
+    </li>
+    <li>
+        Incluir <code>module.h</code> al principio del código, antes de
+        utilizar cualquiera de sus funciones.
+    </li>
+    <li>
+        Agregar el archivo <code>.c</code> al Makefile como código fuente
+        adicional que debe compilarse.
+    </li>
+</ol>
+
+<p>Si revisas las versiones completas de:</p>
+
+<pre><code class="language-text">USART.h
+USART.c
+</code></pre>
+
+<p>
+    encontrarás algunas funciones adicionales útiles que utilizaremos en
+    distintos momentos del resto del libro.
+</p>
+
+<p>Pero puedes dejar esa revisión para más adelante.</p>
+
+<p>Es momento de comenzar a utilizar todo esto.</p>
+
+<p>Ahora sabes qué hace que funcione.</p>
+
+<p>
+    Nuevamente, como todo el código USART está agrupado en los archivos
+    <code>.h</code> y <code>.c</code>, todo lo que necesitas hacer para
+    utilizar comunicación serial en tu código es incluir el archivo
+    <code>.h</code> en el preámbulo y agregar el archivo <code>.c</code>
+    al Makefile.
+</p>
+
+<p>
+    Entonces podrás hacer que tu AVR se comunique libremente con tu computadora
+    y dispondrás de muchas posibilidades.
+</p>
+
+
+<h3>5.8. Otros usos del USART</h3>
+
+<p>Además de comunicarse con tu computadora, existen otros usos para el USART:</p>
+
+<ul>
+    <li>
+        <strong>Depuración (debugging).</strong> La capacidad de enviar
+        información sobre el estado interno del AVR mediante la línea serial
+        puede ser extremadamente útil. Las funciones <code>printByte()</code>,
+        <code>printWord()</code> y <code>printBinaryByte()</code> facilitan
+        esta tarea.
+    </li>
+
+    <li>
+        Utilizar pantallas <strong>LCD</strong> y <strong>VFD</strong> que
+        acepten entrada serial.
+    </li>
+
+    <li>
+        Construir tu propio <strong>registrador de datos GPS (GPS datalogger)</strong>
+        es relativamente sencillo, porque los módulos GPS normalmente envían
+        sus datos de ubicación utilizando un protocolo serial similar al USART.
+    </li>
+
+    <li>
+        Integrar lectores de tarjetas, tanto de <strong>banda magnética</strong>
+        como <strong>RFID</strong>, en tus diseños, ya que con frecuencia
+        envían sus datos mediante comunicación serial USART.
+    </li>
+
+    <li>
+        Enviar datos mediante protocolos de radio, porque muchos utilizan
+        USART con diferentes formas de codificación.
+    </li>
+
+    <li>
+        Construir de otros ejemplos como un «osciloscopio» de baja velocidad utilizando el <strong>ADC</strong>.
+    </li>
+</ul>
+
+        </section>
 
         <section>
-            <h2>5. Proceso de Compilación y Enlazado</h2>
+            <h2>6. PROCESO DE COMPILACIÓN Y ENLAZADO</h2>
             <p>Para generar el archivo ejecutable para el <strong>ATmega88PA</strong> a una frecuencia de reloj de 8 MHz, se debe compilar el archivo principal junto con la implementación real del <strong>USART</strong></p>
 
             <p>Durante esta fase, <code>pinDefines.h</code> es procesado por el compilador para resolver las macros antes de traducir el código fuente a lenguaje de máquina. El flujo completo de compilación mediante la cadena de herramientas <strong>GNU</strong> se realiza con los siguientes comandos:</p>
 
-            <h3>5.1. Compilación en dos pasos</h3>
+            <h3>6.1. Compilación en dos pasos</h3>
             <p>Los dos comandos con la bandera <code>-c</code> hacen algo específico: compilan cada archivo fuente por separado y generan archivos objeto (<code>.o</code>). El beneficio principal es la escalabilidad (compilación incremental): En un proyecto grande con decenas de archivos, si modificas una sola línea en <strong>main.c</strong>, no quieres perder tiempo volviendo a compilar todo el código de librerías como USART.c. Con los archivos objeto, solo vuelves a compilar el archivo que cambiaste y al final ejecutas el enlazador. Para un proyecto pequeño de dos archivos, puede parecer innecesario</p>
 
 <pre><code class="language-bash">
@@ -190,7 +1070,7 @@ avr-objcopy -j .text -j .data -O ihex serialLoopback.elf serialLoopback.hex
     Toma el archivo <code>.elf</code>, extrae exclusivamente las secciones de código y datos (<code>-j</code>), y las convierte a formato estándar Intel Hex (<code>-O ihex</code>), resultando en el archivo <code>serialLoopback.hex</code> que finalmente se flasheará en el microcontrolador.</li>
 </ol>
 
-<h3>5.2. Compilación en un solo paso directo</h3>
+<h3>6.2. Compilación en un solo paso directo</h3>
 <p>
 Si quieres hacerlo de forma rápida desde la terminal ejecutando una sola línea antes del flasheo, puedes combinar la compilación y el enlazado directamente:
 </p>
@@ -218,20 +1098,20 @@ avr-objcopy -j .text -j .data -O ihex serialLoopback.elf serialLoopback.hex
     </li>
 </ol>
 
-<h2>6. PROGRAMACIÓN DEL MICROCONTROLADOR</h3>
+<h2>7. PROGRAMACIÓN DEL MICROCONTROLADOR</h3>
 
 <p>Una vez obtenido el archivo <code>serialLoopback.hex</code>, los archivos de código fuente y cabeceras ya cumplieron su propósito. El archivo binario se transfiere a la memoria Flash del ATmega88PA mediante un programador ISP (como un USBasp).</p>
 
 <p>para el flasheo del microcontrolador ATmega88PA utilizando un programador <strong>USBasp</strong>, existen  una forma extendida (que incluye opciones de seguridad y configuración de fusibles o verificación) y una forma breve (la instrucción mínima indispensable).</p>
 
-            <h3>6.1. Forma breve (comando directo)</h3>
+            <h3>7.1. Forma breve (comando directo)</h3>
             <p>Es la instrucción mínima necesaria para tomar el archivo .hex y grabarlo directamente en la memoria Flash del microcontrolador. Se usa en pruebas rápidas del día a día en la mesa de trabajo cuando ya se sabe que el hardware y los fusibles están configurados correctamente.</p>
 
 <pre><code>
 avrdude -c usbasp -p m88p -U flash:w:serialLoopback.hex
 </code></pre>
 
-            <h3>6.2. La forma extendida (Con verificación y control de memoria)</h2>
+            <h3>7.2. La forma extendida (Con verificación y control de memoria)</h2>
             <p>
                 Agrega parámetros adicionales para garantizar la integridad del proceso y consultar el estado del chip:
             </p>

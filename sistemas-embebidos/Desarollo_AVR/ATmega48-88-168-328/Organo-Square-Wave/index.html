@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Órgano de Onda Cuadrada con AVR | MC Mundo Tech</title>
+    <meta
+      name="description"
+      content="onstruye un órgano electrónico con un microcontrolador AVR mediante comunicación serial, generación de ondas cuadradas y programación de notas musicales utilizando C."
+    />
+
+    <!-- Hojas de estilo globales y de artículo -->
+    <link rel="stylesheet" href="/assets/css/principal.css" />
+    <link rel="stylesheet" href="/assets/css/articulo.css" />
+
+    <!-- Configuración de MathJax para fórmulas -->
+    <script>
+      MathJax = {
+        tex: {
+          inlineMath: [["$", "$"]],
+          displayMath: [["$$", "$$"]],
+        },
+      };
+    </script>
+
+    <script
+      async
+      src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"
+    ></script>
+  </head>
+
+  <body id="inicio" class="articulo">
+    <!-- Componentes dinámicos cargados por componentes.js -->
+    <header id="site-header"></header>
+    <nav id="menu"></nav>
+    <div id="migas-pan"></div>
+
+    <main>
+      <article>
+        <!-- 1. CABECERA DEL ARTÍCULO (.article-header) -->
+        <header class="article-header">
+          <h1>ÓRGANO DE ONDA CUADRADA</h1>
+        </header>
+
+        <!-- 2. ÍNDICE DINÁMICO (#indice) -->
+        <aside id="indice"></aside>
+        <!-- CONTENIDO DEL ARTÍCULO   -->
+
+        <section>
+          <h2>1. HACER MÚSICA CON EL MICROCONTROLADOR</h2>
+
+          <p>
+            Ahora que ya sabemos cómo enviar y recibir datos mediante el puerto
+            serial, podemos hacer algo más interesante: utilizar el teclado de
+            la computadora para tocar música con el AVR.
+          </p>
+
+          <h3>Hacer música con el microcontrolador</h3>
+
+          <p>
+            Los altavoces producen sonido moviendo un cono de papel hacia
+            adelante y hacia atrás. Un electroimán conectado al cono hace que
+            este movimiento sea posible. Si enviamos al altavoz una tensión que
+            varía con el tiempo, la bobina se mueve y, a su vez, mueve el cono,
+            produciendo sonido.
+          </p>
+
+          <p>
+            Podemos hacer que un pin del AVR genere una onda cuadrada y
+            utilizarla para controlar un altavoz. Sin embargo,
+            <strong
+              >no debemos conectar directamente un altavoz al pin del
+              microcontrolador</strong
+            >.
+          </p>
+
+          <div class="alert-box">
+            <strong>Precaución:</strong> Un altavoz no debe conectarse
+            directamente a un pin del AVR. Su baja impedancia puede provocar una
+            corriente excesiva que sobrepase la capacidad del pin y dañe el
+            microcontrolador.
+          </div>
+
+          <p>
+            Un altavoz típico tiene una impedancia de aproximadamente 8 Ω. Si
+            aplicáramos 5 V directamente sobre él, la corriente sería:
+          </p>
+
+          <div class="formula-box">
+            <div class="tech-equation">
+              $$ I = \frac{V}{R} = \frac{5\ V}{8\ \Omega} = 625\ mA $$
+            </div>
+          </div>
+
+          <p>
+            Esta corriente es muy superior a la que puede proporcionar
+            directamente un pin del AVR. Dependiendo del dispositivo y de las
+            condiciones de funcionamiento, las corrientes de unos 20–50 mA ya
+            representan un límite importante para un pin.
+          </p>
+
+          <p>
+            Por esta razón, debemos tener cuidado al conectar el altavoz al AVR.
+          </p>
+
+          <p>
+            También necesitamos bloquear la componente de corriente continua
+            (DC). Para ello utilizaremos un
+            <strong
+              >capacitor de bloqueo de CC
+              <span class="en-term">(DC-blocking capacitor)</span></strong
+            >
+            conectado en serie con el altavoz.
+          </p>
+
+          <div class="tech-card">
+            <span class="tech-card-title">Capacitor de bloqueo de CC</span>
+            <p>
+              El capacitor se conecta en serie con el altavoz para bloquear la
+              componente continua de la señal y permitir el paso de la señal
+              variable que produce el sonido.
+            </p>
+          </div>
+
+          <p>
+            Si utilizamos un capacitor electrolítico, debemos respetar su
+            polaridad. En el circuito utilizado aquí, el terminal marcado como
+            negativo se conecta a tierra. Un capacitor de entre 10 y 100 µF
+            funciona; en este proyecto se utiliza uno de 47 µF.
+          </p>
+
+          <h3>Amplificación</h3>
+
+          <p>
+            La señal generada directamente por el AVR tampoco será
+            suficientemente potente para producir un volumen elevado en un
+            altavoz.
+          </p>
+
+          <p>
+            Una solución sencilla consiste en conectar la salida del AVR a unos
+            altavoces de computadora amplificados, a un equipo estéreo o a un
+            mezclador. Sin embargo, debemos reducir previamente el nivel de la
+            señal.
+          </p>
+
+          <p>
+            Los 5 V que puede producir el AVR son demasiado bajos para alimentar
+            directamente un altavoz y, al mismo tiempo, demasiado altos para
+            introducirlos directamente en una entrada de nivel de línea
+            <span class="en-term">(line level)</span> de un equipo de audio.
+          </p>
+
+          <p>
+            Una entrada de nivel de línea normalmente trabaja con una señal del
+            orden de 1–2 Vpp. Como la señal del AVR puede alcanzar
+            aproximadamente 5 V, debemos reducirla al menos a la mitad mediante
+            un
+            <strong
+              >divisor de tensión
+              <span class="en-term">(voltage divider)</span></strong
+            >
+            antes de conectarla al equipo de audio.
+          </p>
+
+          <div class="tech-card">
+            <span class="tech-card-title">Reducción del nivel de señal</span>
+            <p>
+              El divisor de tensión permite reducir la amplitud de la señal de
+              salida del AVR antes de conectarla a la entrada de audio de otro
+              equipo. De este modo, se adapta el nivel de señal a la entrada de
+              nivel de línea.
+            </p>
+          </div>
+
+          <p>
+            Un potenciómetro de entre 10 kΩ y 100 kΩ puede utilizarse para
+            realizar esta reducción y, además, permite ajustar el nivel de la
+            señal.
+          </p>
+
+          <p>
+            Para este proyecto se pueden utilizar unos pequeños altavoces de
+            computadora con amplificador incorporado. Estos altavoces son una
+            forma sencilla de escuchar la señal generada por el AVR.
+          </p>
+
+          <div class="alert-box">
+            <strong>Precaución con las entradas de audio:</strong> Hay que tener
+            cuidado al conectar una onda cuadrada directamente a la entrada de
+            un equipo estéreo. Una onda cuadrada contiene muchos armónicos y
+            puede producir una señal bastante agresiva para los equipos de
+            audio.
+          </div>
+
+          <p>
+            Una vez realizada la conexión, podemos programar el AVR con
+            <code>serialOrgan.c</code>, abrir un terminal y comenzar a tocar
+            utilizando las teclas de la fila central del teclado.
+          </p>
+        </section>
+
+        <section>
+          <h2>2. LA BIBLIOTECA DEL ÓRGANO</h2>
+
+          <p>
+            Para evitar colocar toda la lógica relacionada con la generación de
+            notas dentro del programa principal, se proporciona una pequeña
+            biblioteca para el órgano.
+          </p>
+
+          <p>
+            La biblioteca está formada por los archivos <code>organ.h</code> y
+            <code>organ.c</code>.
+          </p>
+
+          <p>
+            En <code>organ.h</code> se encuentran, entre otras, las funciones:
+          </p>
+
+          <pre><code class="language-c">playNote(uint16_t wavelength, uint16_t duration)</code></pre>
+
+          <p>y</p>
+
+          <pre><code class="language-c">rest(uint16_t duration)</code></pre>
+
+          <p>
+            La primera reproduce una nota durante un tiempo determinado y la
+            segunda genera un silencio.
+          </p>
+
+          <p>
+            El archivo <code>scale16.h</code> contiene las constantes
+            correspondientes a las diferentes notas de la escala utilizando
+            valores de longitud de onda de 16 bits.
+          </p>
+
+          <h3>Ejemplo 5-3</h3>
+
+          <pre><code class="language-c">void playNote(uint16_t wavelength, uint16_t duration){
+    uint16_t elapsed;
+    uint16_t i;
+    for(elapsed = 0; elapsed &lt; duration; elapsed += wavelength){
+        /* For loop with variable delay selects the pitch */
+        for (i = 0; i &lt; wavelength; i++){
+            _delay_us(1);
+        }
+        SPEAKER_PORT ^= (1 &lt;&lt; SPEAKER);
+    }
+}</code></pre>
+
+          <p>
+            La relación entre longitud de onda y frecuencia determina el tono
+            <span class="en-term">(pitch)</span> de la nota.
+          </p>
+
+          <div class="tech-card">
+            <span class="tech-card-title"
+              >Relación entre longitud de onda y frecuencia</span
+            >
+            <p>
+              En términos generales, una longitud de onda mayor produce una
+              frecuencia menor y, por tanto, un tono más grave. Una longitud de
+              onda menor produce una frecuencia mayor y un tono más agudo.
+            </p>
+          </div>
+
+          <p>
+            La variable <code>duration</code> determina cuánto tiempo se
+            reproduce la nota.
+          </p>
+
+          <p>La parte fundamental del código es:</p>
+
+          <pre><code class="language-c">SPEAKER_PORT ^= (1 &lt;&lt; SPEAKER);</code></pre>
+
+          <p>
+            Esta operación cambia el estado del pin conectado al altavoz. Si
+            estaba en nivel alto, pasa a nivel bajo; si estaba en nivel bajo,
+            pasa a nivel alto.
+          </p>
+
+          <p>De esta manera, el pin genera una onda cuadrada.</p>
+
+          <p>El bucle interno:</p>
+
+          <pre><code class="language-c">for (i = 0; i &lt; wavelength; i++){
+    _delay_us(1);
+}</code></pre>
+
+          <p>
+            introduce un retardo aproximadamente igual al valor de
+            <code>wavelength</code>, expresado en microsegundos.
+          </p>
+
+          <p>
+            Después del retardo, el pin cambia de estado. Por tanto, cuanto
+            mayor sea <code>wavelength</code>, más lentamente cambiará el pin y
+            menor será la frecuencia de la señal.
+          </p>
+
+          <p>
+            El bucle externo controla la duración total de la nota. La variable
+            <code>elapsed</code> aumenta en cada iteración mediante el valor de
+            <code>wavelength</code> hasta alcanzar <code>duration</code>.
+          </p>
+        </section>
+
+        <section>
+          <h2>3. EL PROGRAMA <code>serialOrgan.c</code></h2>
+
+          <p>
+            El programa completo que relaciona el teclado de la computadora con
+            las notas musicales es el siguiente.
+          </p>
+
+          <h3>Ejemplo 5-4</h3>
+
+          <pre><code class="language-c">/*
+ serialOrgan.c
+ Reads a character in serial from the keyboard, plays a note.
+ See organ.h for pin defines and other macros
+ See organ.c (and include it in the Makefile) for playNote() and rest()
+*/
+// ------- Preamble -------- //
+#include &lt;avr/io.h&gt;
+#include &lt;util/delay.h&gt;
+#include "organ.h"
+#include "scale16.h"
+#include "pinDefines.h"
+#include "USART.h"
+#define NOTE_DURATION 0xF000 /* determines long note length */
+int main(void) {
+ // -------- Inits --------- //
+ SPEAKER_DDR |= (1 &lt;&lt; SPEAKER); /* speaker for output */
+ initUSART();
+ printString("----- Serial Organ ------\r\n");
+ char fromCompy; /* used to store serial input */
+ uint16_t currentNoteLength = NOTE_DURATION / 2;
+ const uint8_t keys[] = { 'a', 'w', 's', 'e', 'd', 'f', 't',
+ 'g', 'y', 'h', 'j', 'i', 'k', 'o',
+ 'l', 'p', ';', '\''
+ };
+ const uint16_t notes[] = { G4, Gx4, A4, Ax4, B4, C5, Cx5,
+ D5, Dx5, E5, F5, Fx5, G5, Gx5,
+ A5, Ax5, B5, C6
+ };
+ uint8_t isNote;
+ uint8_t i;
+ // ------ Event loop ------ //
+ while (1) {
+ /* Get Key */
+ fromCompy = receiveByte(); /* waits here until there is input */
+ transmitByte('N'); /* alert computer we're ready for next note */
+ /* Play Notes */
+ isNote = 0;
+ for (i = 0; i &lt; sizeof(keys); i++) {
+ if (fromCompy == keys[i]) { /* found match in lookup table */
+ playNote(notes[i], currentNoteLength);
+ isNote = 1; /* record that we've found a note */
+ break; /* drop out of for() loop */
+ }
+ }
+ /* Handle non-note keys: tempo changes and rests */
+ if (!isNote) {
+ if (fromCompy == '[') { /* code for short note */
+ currentNoteLength = NOTE_DURATION / 2;
+ }
+ else if (fromCompy == ']') { /* code for long note */
+ currentNoteLength = NOTE_DURATION;
+ }
+ else { /* unrecognized, just rest */
+ rest(currentNoteLength);
+ }
+ }
+ } /* End event loop */
+ return (0);
+}</code></pre>
+
+          <p>
+            El programa comienza configurando el pin utilizado para el altavoz
+            como salida:
+          </p>
+
+          <pre><code class="language-c">SPEAKER_DDR |= (1 &lt;&lt; SPEAKER);</code></pre>
+
+          <p>Después inicializa la comunicación serial:</p>
+
+          <pre><code class="language-c">initUSART();</code></pre>
+
+          <p>y envía un mensaje al terminal:</p>
+
+          <pre><code class="language-c">printString("----- Serial Organ ------\r\n");</code></pre>
+
+          <p>La variable:</p>
+
+          <pre><code class="language-c">char fromCompy;</code></pre>
+
+          <p>
+            se utiliza para almacenar el carácter recibido desde la computadora.
+          </p>
+
+          <p>La duración inicial de las notas se establece mediante:</p>
+
+          <pre><code class="language-c">uint16_t currentNoteLength = NOTE_DURATION / 2;</code></pre>
+
+          <p>
+            A continuación se definen dos arreglos. El primero contiene las
+            teclas del teclado que corresponden a las notas:
+          </p>
+
+          <pre><code class="language-c">const uint8_t keys[] = { 'a', 'w', 's', 'e', 'd', 'f', 't',
+ 'g', 'y', 'h', 'j', 'i', 'k', 'o',
+ 'l', 'p', ';', '\'' };</code></pre>
+
+          <p>El segundo contiene las notas correspondientes:</p>
+
+          <pre><code class="language-c">const uint16_t notes[] = { G4, Gx4, A4, Ax4, B4, C5, Cx5,
+ D5, Dx5, E5, F5, Fx5, G5, Gx5,
+ A5, Ax5, B5, C6 };</code></pre>
+
+          <p>
+            La posición de cada elemento en ambos arreglos establece la
+            correspondencia entre una tecla y una nota.
+          </p>
+
+          <h3>Convertir las pulsaciones de teclas en notas</h3>
+
+          <p>El programa recibe un carácter mediante:</p>
+
+          <pre><code class="language-c">fromCompy = receiveByte();</code></pre>
+
+          <p>
+            La función <code>receiveByte()</code> espera hasta que exista un
+            carácter disponible.
+          </p>
+
+          <p>Después de recibirlo, el AVR transmite:</p>
+
+          <pre><code class="language-c">transmitByte('N');</code></pre>
+
+          <p>
+            La <code>N</code> informa a la computadora de que el AVR está
+            preparado para recibir la siguiente nota.
+          </p>
+
+          <p>
+            Luego el programa busca el carácter recibido dentro del arreglo
+            <code>keys[]</code>:
+          </p>
+
+          <pre><code class="language-c">for (i = 0; i &lt; sizeof(keys); i++) {</code></pre>
+
+          <p>Si encuentra una coincidencia:</p>
+
+          <pre><code class="language-c">if (fromCompy == keys[i]) {</code></pre>
+
+          <p>
+            utiliza el mismo índice <code>i</code> para obtener la nota
+            correspondiente del arreglo <code>notes[]</code>:
+          </p>
+
+          <pre><code class="language-c">playNote(notes[i], currentNoteLength);</code></pre>
+
+          <p>
+            Por ejemplo, si se recibe la tecla <code>'a'</code>, el programa
+            encuentra <code>'a'</code> en la primera posición de
+            <code>keys[]</code>. El elemento correspondiente de
+            <code>notes[]</code> es <code>G4</code>, por lo que se reproduce esa
+            nota.
+          </p>
+
+          <p>Una vez encontrada la coincidencia, se establece:</p>
+
+          <pre><code class="language-c">isNote = 1;</code></pre>
+
+          <p>
+            para registrar que el carácter recibido correspondía a una nota.
+          </p>
+
+          <p>Después:</p>
+
+          <pre><code class="language-c">break;</code></pre>
+
+          <p>hace que el programa salga del bucle <code>for</code>.</p>
+
+          <p>
+            Es importante observar que los arreglos comienzan en el índice 0. En
+            este caso existen 18 elementos, por lo que el último índice válido
+            es 17.
+          </p>
+
+          <p>Por eso el bucle utiliza:</p>
+
+          <pre><code class="language-c">i &lt; sizeof(keys)</code></pre>
+
+          <p>y no:</p>
+
+          <pre><code class="language-c">i &lt;= sizeof(keys)</code></pre>
+
+          <p>
+            El operador <code>sizeof(keys)</code> devuelve el número de bytes
+            ocupados por el arreglo. Como cada elemento de
+            <code>keys[]</code> es un <code>uint8_t</code>, el resultado es 18.
+          </p>
+
+          <h3>Teclas que no representan notas</h3>
+
+          <p>No todas las teclas recibidas representan una nota.</p>
+
+          <p>
+            Si <code>isNote</code> permanece en cero, el programa comprueba si
+            se recibió <code>[</code>:
+          </p>
+
+          <pre><code class="language-c">if (fromCompy == '[') {
+    currentNoteLength = NOTE_DURATION / 2;
+}</code></pre>
+
+          <p>Esta tecla selecciona una nota corta.</p>
+
+          <p>Si se recibe <code>]</code>:</p>
+
+          <pre><code class="language-c">else if (fromCompy == ']') {
+    currentNoteLength = NOTE_DURATION;
+}</code></pre>
+
+          <p>se selecciona una nota larga.</p>
+
+          <p>
+            Cualquier otro carácter que no sea una nota ni una de estas dos
+            teclas produce un silencio:
+          </p>
+
+          <pre><code class="language-c">else {
+    rest(currentNoteLength);
+}</code></pre>
+
+          <p>
+            De esta manera, el teclado de la computadora se convierte en una
+            interfaz sencilla para controlar el instrumento.
+          </p>
+        </section>
+
+        <section>
+          <h2>4. ALGUNAS POSIBILIDADES ADICIONALES</h2>
+
+          <p>
+            El proyecto incluye dos programas escritos en Python que permiten
+            ampliar el órgano serial.
+          </p>
+
+          <p>
+            El primero, <code>generateScale.py</code>, genera el archivo
+            <code>scale16.h</code>. Esta tarea resulta más sencilla de realizar
+            en la computadora que manualmente dentro del código del AVR.
+          </p>
+
+          <p>
+            El segundo programa, <code>autoPlay.py</code>, utiliza Python y la
+            biblioteca <code>pyserial</code> para enviar automáticamente las
+            notas al AVR.
+          </p>
+
+          <p>
+            El funcionamiento de <code>autoPlay.py</code> utiliza el carácter
+            <code>N</code> enviado por el AVR como una señal de confirmación. El
+            programa de Python envía un carácter y espera hasta recibir la
+            <code>N</code> antes de enviar la siguiente nota.
+          </p>
+
+          <p>Esto permite sincronizar la computadora con el AVR.</p>
+
+          <p>
+            Es difícil introducir una melodía completa manualmente mientras se
+            controla el tiempo de cada nota desde el teclado. Resulta mucho más
+            sencillo representar la melodía como una cadena de caracteres y
+            hacer que un programa la envíe automáticamente.
+          </p>
+
+          <p>
+            El ejemplo incluso puede obtener los datos de una canción desde una
+            página web y enviarlos al AVR.
+          </p>
+
+          <p>
+            Estos programas adicionales son opcionales. Para utilizarlos será
+            necesario disponer de Python y de la biblioteca de comunicación
+            serial correspondiente.
+          </p>
+        </section>
+
+        <section>
+          <h2>5. RESUMEN</h2>
+
+          <p>
+            En este capítulo se ha utilizado la comunicación serial para
+            establecer un enlace entre una computadora y un microcontrolador
+            AVR.
+          </p>
+
+          <p>Los pasos fundamentales son:</p>
+
+          <ol>
+            <li>
+              Seleccionar la velocidad en baudios definiendo <code>BAUD</code> y
+              escribir los valores correspondientes en <code>UBRRL</code> y
+              <code>UBRRH</code>. El archivo <code>setbaud.h</code> facilita
+              este cálculo.
+            </li>
+
+            <li>
+              Habilitar los bits correspondientes del registro de recepción y
+              transmisión serial.
+            </li>
+
+            <li>
+              Para transmitir un byte, esperar hasta que <code>UDRE0</code> esté
+              establecido en <code>UCSR0A</code> y después cargar el byte en
+              <code>UDR0</code>. A partir de ese momento, el hardware se encarga
+              de realizar la transmisión.
+            </li>
+
+            <li>
+              Para recibir un byte, comprobar <code>RXC0</code> en
+              <code>UCSR0A</code> y leer <code>UDR0</code>. La lectura de
+              <code>UDR0</code> limpia el indicador de recepción y el AVR queda
+              preparado para recibir el siguiente byte.
+            </li>
+          </ol>
+
+          <p>
+            Las funciones auxiliares <code>initUSART()</code>,
+            <code>transmitByte()</code> y <code>receiveByte()</code> permiten
+            ocultar los detalles de configuración y utilización del periférico
+            USART.
+          </p>
+
+          <p>
+            El archivo <code>USART.c</code> añade además funciones para trabajar
+            con números binarios, valores hexadecimales y cadenas de caracteres.
+          </p>
+
+          <p>
+            La comunicación serial abre muchas posibilidades para combinar
+            programas que se ejecutan en una computadora con programas que se
+            ejecutan en un AVR.
+          </p>
+
+          <p>
+            La computadora puede obtener y analizar información de páginas web,
+            consultar precios de acciones o realizar cálculos. El AVR, por su
+            parte, puede mover motores, encender y apagar LED, detectar niveles
+            de luz y responder a botones.
+          </p>
+
+          <p>El puerto serial proporciona el enlace entre ambos mundos.</p>
+        </section>
+      </article>
+    </main>
+
+    <div id="articulo-nav"></div>
+
+    <div id="footer"></div>
+    <script src="/assets/js/componentes.js"></script>
+    <script src="/assets/js/menu-direction.js"></script>
+    <script src="/assets/js/indice.js"></script>
+
+    <!-- 
+CAMBIAR EN CADA ARTICULO. Siempre que se agregue un nuevo artículo, se debe modificar el script para indicar el artículo anterior y el siguiente.
+<script>
+document.addEventListener("articulo-nav-cargado", () => {
+
+    document.getElementById("articulo-anterior").href = "ley-ohm.html";
+    document.getElementById("articulo-anterior").textContent = "← Ley de Ohm";
+
+    document.getElementById("articulo-siguiente").href = "efecto-carga.html";
+    document.getElementById("articulo-siguiente").textContent = "Efecto de carga →";
+
+});
+</script>
+-->
+  </body>
+</html>
